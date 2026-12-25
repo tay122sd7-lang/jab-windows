@@ -97,14 +97,28 @@ if (-not $studio) {
 }
 if ($studio) { Log "Studio exe: $($studio.FullName)" } else { Log "Studio exe NOT found" }
 
-# 3) Open the place in Studio and screenshot the viewport
+# Push helper: commit results/ and push, rebasing over any concurrent pushes
+function Push-Results($msg) {
+  try {
+    New-Item -ItemType Directory -Force results | Out-Null
+    Copy-Item out\* results\ -Force -ErrorAction SilentlyContinue
+    git config user.email "jab-windows@users.noreply.github.com"
+    git config user.name "Jab Windows"
+    git add results
+    git commit -m "$msg [skip ci]" | Out-Null
+    git pull --rebase --autostash origin main | Out-Null
+    git push
+    Log "Pushed: $msg"
+  } catch { Log "Push failed ($msg): $_" }
+}
+
+# 3) Open the place in Studio, push login screen fast, wait for Quick Log In, then screenshot map
 if ($studio -and (Test-Path $place)) {
   Get-Process RobloxStudioBeta -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
   Start-Sleep -Seconds 3
   Log "Opening place in Studio (EditFile)..."
   Start-Process -FilePath $studio.FullName -ArgumentList "--task", "EditFile", "--localPlaceFile", "`"$place`""
-  Start-Sleep -Seconds 75
-  # Maximize Studio window
+  Start-Sleep -Seconds 60
   try {
     Add-Type @"
 using System; using System.Runtime.InteropServices;
@@ -115,22 +129,57 @@ public class Win { [DllImport("user32.dll")] public static extern bool ShowWindo
     if ($proc) { [Win]::ShowWindowAsync($proc.MainWindowHandle, 3) | Out-Null; [Win]::SetForegroundWindow($proc.MainWindowHandle) | Out-Null; Log "Studio window: $($proc.MainWindowTitle)" }
     else { Log "No Studio main window yet" }
   } catch { Log "Maximize failed: $_" }
-  Start-Sleep -Seconds 15
-  Shot "studio.png"
-  Start-Sleep -Seconds 30
-  Shot "studio2.png"
+  Start-Sleep -Seconds 10
+  Shot "login.png"
+  Copy-Item out\login.png out\studio.png -Force -ErrorAction SilentlyContinue
+  Log "Login screen captured, pushing immediately for Quick Log In"
+  Push-Results "Studio login screen for quick sign-in"
+
+  # Wait for sign-in: poll screenshot change vs login shot (workflow timeout is 20m total)
+  $loginHash = (Get-FileHash out\login.png -ErrorAction SilentlyContinue).Hash
+  $deadline = (Get-Date).AddMinutes(13)
+  $loggedIn = $false
+  $lastRefresh = Get-Date
+  while ((Get-Date) -lt $deadline) {
+    Start-Sleep -Seconds 20
+    $proc = Get-Process RobloxStudioBeta -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+    if (-not $proc) { Log "Studio process gone while waiting"; break }
+    Shot "probe.png"
+    $h = (Get-FileHash out\probe.png -ErrorAction SilentlyContinue).Hash
+    if ($h -and $loginHash -and $h -ne $loginHash) {
+      # Confirm change persists (not a transient frame)
+      Start-Sleep -Seconds 20
+      Shot "probe2.png"
+      $h2 = (Get-FileHash out\probe2.png -ErrorAction SilentlyContinue).Hash
+      if ($h2 -ne $loginHash) { $loggedIn = $true; Log "Screen changed from login - sign-in likely completed, window: $($proc.MainWindowTitle)"; break }
+    }
+    # Refresh login image every ~2 min in case the quick code rotated
+    if (((Get-Date) - $lastRefresh).TotalMinutes -ge 2) {
+      Copy-Item out\probe.png out\login.png -Force -ErrorAction SilentlyContinue
+      $loginHash = (Get-FileHash out\login.png -ErrorAction SilentlyContinue).Hash
+      Log "Refreshing login screen image"
+      Push-Results "Studio login screen refreshed"
+      $lastRefresh = Get-Date
+    }
+    Log "Still waiting for sign-in..."
+  }
+  Remove-Item out\probe.png,out\probe2.png -Force -ErrorAction SilentlyContinue
+  if ($loggedIn) {
+    Log "Waiting for place to load..."
+    Start-Sleep -Seconds 60
+    try {
+      $proc = Get-Process RobloxStudioBeta -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+      if ($proc) { [Win]::ShowWindowAsync($proc.MainWindowHandle, 3) | Out-Null; [Win]::SetForegroundWindow($proc.MainWindowHandle) | Out-Null; Log "Studio window now: $($proc.MainWindowTitle)" }
+    } catch { Log "Maximize2 failed: $_" }
+    Start-Sleep -Seconds 15
+    Shot "studio-final.png"
+    Start-Sleep -Seconds 20
+    Shot "studio-final2.png"
+  } else {
+    Log "Sign-in not detected before deadline"
+    Shot "studio-final.png"
+  }
   Get-Process RobloxStudioBeta -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 }
 Log "Done"
-
-# 4) Push evidence back to the repo
-try {
-  New-Item -ItemType Directory -Force results | Out-Null
-  Copy-Item out\* results\ -Force -ErrorAction SilentlyContinue
-  git config user.email "jab-windows@users.noreply.github.com"
-  git config user.name "Jab Windows"
-  git add results
-  git commit -m "Studio islands build results [skip ci]" | Out-Null
-  git push
-  Log "Results pushed"
-} catch { Log "Results push failed: $_" }
+Push-Results "Studio quick sign-in session results"
