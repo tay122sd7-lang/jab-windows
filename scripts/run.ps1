@@ -34,20 +34,52 @@ Push-Location $buildDir
 Pop-Location
 if (Test-Path $place) { Log "Place built: $([math]::Round((Get-Item $place).Length/1KB)) KB" } else { Log "Place build FAILED" }
 
-# 2) Install Roblox Studio if needed
+# 2) Install Roblox Studio directly from deployment packages (official installer hangs on runners)
 $studio = Get-ChildItem "$env:LOCALAPPDATA\Roblox\Versions" -Recurse -Filter "RobloxStudioBeta.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
 if (-not $studio) {
-  $installer = "$env:RUNNER_TEMP\RobloxStudioInstaller.exe"
-  Log "Downloading Studio installer..."
-  Invoke-WebRequest -Uri "https://setup.rbxcdn.com/RobloxStudioInstaller.exe" -OutFile $installer -UseBasicParsing -TimeoutSec 180
-  $sig = Get-AuthenticodeSignature $installer
-  Log "Installer signature: $($sig.Status) / $($sig.SignerCertificate.Subject)"
-  Start-Process -FilePath $installer
-  $deadline = (Get-Date).AddMinutes(5)
-  while ((Get-Date) -lt $deadline -and -not $studio) {
-    Start-Sleep -Seconds 10
-    $studio = Get-ChildItem "$env:LOCALAPPDATA\Roblox\Versions" -Recurse -Filter "RobloxStudioBeta.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
-  }
+  try {
+    $ver = $null
+    foreach ($u in @("https://clientsettingscdn.roblox.com/v2/client-version/WindowsStudio64","https://clientsettings.roblox.com/v2/client-version/WindowsStudio64")) {
+      try { $ver = (Invoke-RestMethod -Uri $u -TimeoutSec 30).clientVersionUpload; if ($ver) { Log "Version source: $u"; break } } catch { Log "Version fetch failed $u : $_" }
+    }
+    Log "Studio version: $ver"
+    $versionDir = "$env:LOCALAPPDATA\Roblox\Versions\$ver"
+    New-Item -ItemType Directory -Force $versionDir | Out-Null
+    $manifest = (Invoke-WebRequest -Uri "https://setup.rbxcdn.com/$ver-rbxPkgManifest.txt" -UseBasicParsing -TimeoutSec 60).Content
+    $pkgs = @($manifest -split "`r?`n" | Where-Object { $_ -match '\.zip$' } | ForEach-Object { $_.Trim() })
+    Log "Packages in manifest: $($pkgs.Count) - $($pkgs -join ', ')"
+    $dirs = @{
+      "RobloxStudio.zip"=""; "RobloxStudioLauncherBeta.zip"=""; "redist.zip"="";
+      "shaders.zip"="shaders\"; "ssl.zip"="ssl\";
+      "content-avatar.zip"="content\avatar\"; "content-configs.zip"="content\configs\";
+      "content-fonts.zip"="content\fonts\"; "content-sky.zip"="content\sky\";
+      "content-sounds.zip"="content\sounds\"; "content-textures2.zip"="content\textures\";
+      "content-models.zip"="content\models\"; "content-textures3.zip"="PlatformContent\pc\textures\";
+      "content-terrain.zip"="PlatformContent\pc\terrain\"; "content-platform-fonts.zip"="PlatformContent\pc\fonts\";
+      "content-platform-dictionaries.zip"="PlatformContent\pc\shared_compression_dictionaries\";
+      "extracontent-luapackages.zip"="ExtraContent\LuaPackages\"; "extracontent-translations.zip"="ExtraContent\translations\";
+      "extracontent-models.zip"="ExtraContent\models\"; "extracontent-textures.zip"="ExtraContent\textures\";
+      "extracontent-places.zip"="ExtraContent\places\"; "extracontent-scripts.zip"="ExtraContent\scripts\";
+      "BuiltInPlugins.zip"="BuiltInPlugins\"; "BuiltInStandalonePlugins.zip"="BuiltInStandalonePlugins\";
+      "ApplicationConfig.zip"="ApplicationConfig\"; "Qml.zip"="Qml\"; "Plugins.zip"="Plugins\";
+      "StudioFonts.zip"="StudioFonts\"; "WebView2RuntimeInstaller.zip"="WebView2RuntimeInstaller\";
+      "WebView2.zip"="WebView2RuntimeInstaller\"
+    }
+    foreach ($pkg in $pkgs) {
+      $dest = if ($dirs.ContainsKey($pkg)) { Join-Path $versionDir $dirs[$pkg] } else { Log "UNKNOWN package $pkg -> version root"; $versionDir }
+      $zip = "$env:RUNNER_TEMP\$pkg"
+      Log "Downloading $pkg ..."
+      Invoke-WebRequest -Uri "https://setup.rbxcdn.com/$ver-$pkg" -OutFile $zip -UseBasicParsing -TimeoutSec 600
+      Log "Extracting $pkg ($([math]::Round((Get-Item $zip).Length/1MB,1)) MB) -> $dest"
+      New-Item -ItemType Directory -Force $dest | Out-Null
+      Expand-Archive -Path $zip -DestinationPath $dest -Force
+      Remove-Item $zip -Force -ErrorAction SilentlyContinue
+    }
+    $appSettings = "<?xml version=`"1.0`" encoding=`"UTF-8`"?>`n<Settings>`n`t<ContentFolder>content</ContentFolder>`n`t<BaseUrl>http://www.roblox.com</BaseUrl>`n</Settings>`n"
+    Set-Content -Path (Join-Path $versionDir "AppSettings.xml") -Value $appSettings -Encoding UTF8
+    Log "AppSettings.xml written"
+    $studio = Get-ChildItem $versionDir -Recurse -Filter "RobloxStudioBeta.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+  } catch { Log "Package install FAILED: $_" }
 }
 if ($studio) { Log "Studio exe: $($studio.FullName)" } else { Log "Studio exe NOT found" }
 
