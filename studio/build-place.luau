@@ -57,15 +57,17 @@ local env = {
 }
 setmetatable(env, { __index = _G })
 
-local source = fs.readFile("islands.server.lua")
-local chunk = luau.load(source, { environment = env, debugName = "islands.server.lua" })
-chunk()
+for _, file in { "islands.server.lua", "hotel.server.lua" } do
+	local source = fs.readFile(file)
+	local chunk = luau.load(source, { environment = env, debugName = file })
+	chunk()
+end
 
 -- Frame the whole archipelago for the first Studio viewport
 local workspace = game:GetService("Workspace")
 local camera = roblox.Instance.new("Camera")
 camera.Name = "Camera"
-camera.CFrame = roblox.CFrame.new(roblox.Vector3.new(0, 460, 680), roblox.Vector3.new(0, 0, 0))
+camera.CFrame = roblox.CFrame.new(roblox.Vector3.new(168, 78, -118), roblox.Vector3.new(310, 20, 0))
 camera.FieldOfView = 50
 camera.Parent = workspace
 pcall(function()
