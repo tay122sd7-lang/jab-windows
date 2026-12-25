@@ -62,7 +62,9 @@ if (-not $studio) {
       "extracontent-places.zip"="ExtraContent\places\"; "extracontent-scripts.zip"="ExtraContent\scripts\";
       "BuiltInPlugins.zip"="BuiltInPlugins\"; "BuiltInStandalonePlugins.zip"="BuiltInStandalonePlugins\";
       "ApplicationConfig.zip"="ApplicationConfig\"; "Qml.zip"="Qml\"; "Plugins.zip"="Plugins\";
-      "StudioFonts.zip"="StudioFonts\"; "WebView2RuntimeInstaller.zip"="WebView2RuntimeInstaller\";
+      "StudioFonts.zip"="StudioFonts\"; "Libraries.zip"=""; "LibrariesQt5.zip"="";
+      "content-qt_translations.zip"="content\qt_translations\"; "content-studio_svg_textures.zip"="content\studio_svg_textures\";
+      "content-api-docs.zip"="content\api-docs\"; "studiocontent-models.zip"="StudioContent\models\"; "studiocontent-textures.zip"="StudioContent\textures\"; "WebView2RuntimeInstaller.zip"="WebView2RuntimeInstaller\";
       "WebView2.zip"="WebView2RuntimeInstaller\"
     }
     foreach ($pkg in $pkgs) {
@@ -72,7 +74,19 @@ if (-not $studio) {
       Invoke-WebRequest -Uri "https://setup.rbxcdn.com/$ver-$pkg" -OutFile $zip -UseBasicParsing -TimeoutSec 600
       Log "Extracting $pkg ($([math]::Round((Get-Item $zip).Length/1MB,1)) MB) -> $dest"
       New-Item -ItemType Directory -Force $dest | Out-Null
-      Expand-Archive -Path $zip -DestinationPath $dest -Force
+      # Roblox package zips have entries starting with backslash; extract manually sanitizing paths
+      Add-Type -AssemblyName System.IO.Compression.FileSystem
+      $archive = [System.IO.Compression.ZipFile]::OpenRead($zip)
+      try {
+        foreach ($entry in $archive.Entries) {
+          $rel = $entry.FullName.TrimStart('\','/')
+          if (-not $rel) { continue }
+          $target = Join-Path $dest $rel
+          if ($entry.FullName.EndsWith('\') -or $entry.FullName.EndsWith('/')) { New-Item -ItemType Directory -Force $target | Out-Null; continue }
+          New-Item -ItemType Directory -Force (Split-Path $target) | Out-Null
+          [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $target, $true)
+        }
+      } finally { $archive.Dispose() }
       Remove-Item $zip -Force -ErrorAction SilentlyContinue
     }
     $appSettings = "<?xml version=`"1.0`" encoding=`"UTF-8`"?>`n<Settings>`n`t<ContentFolder>content</ContentFolder>`n`t<BaseUrl>http://www.roblox.com</BaseUrl>`n</Settings>`n"
