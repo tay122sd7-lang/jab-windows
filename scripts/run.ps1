@@ -40,3 +40,15 @@ try {
   Log "Screenshot: $($b.Width)x$($b.Height)"
 } catch { Log "Screenshot failed: $_" }
 Log "Done"
+
+# Return evidence to the repo so Muse can read it without Actions log access
+try {
+  New-Item -ItemType Directory -Force results | Out-Null
+  Copy-Item out\* results\ -Force -ErrorAction SilentlyContinue
+  git config user.email "jab-windows@users.noreply.github.com"
+  git config user.name "Jab Windows"
+  git add results
+  git commit -m "Windows run results [skip ci]" | Out-Null
+  git push | Out-Null
+  Log "Results pushed to repo"
+} catch { Log "Results push failed: $_" }
