@@ -130,6 +130,25 @@ public class Win { [DllImport("user32.dll")] public static extern bool ShowWindo
     else { Log "No Studio main window yet" }
   } catch { Log "Maximize failed: $_" }
   Start-Sleep -Seconds 10
+  # Click "Quick Sign-in" button (~492,630 on 1024x768) to reveal the quick code
+  try {
+    Add-Type @"
+using System; using System.Runtime.InteropServices;
+public class Mouse { [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, IntPtr e); }
+"@
+    Add-Type -AssemblyName System.Windows.Forms
+    $scr = [System.Windows.Forms.SystemInformation]::VirtualScreen
+    $cx = [int]($scr.X + $scr.Width * 492 / 1024)
+    $cy = [int]($scr.Y + $scr.Height * 630 / 768)
+    [Mouse]::SetCursorPos($cx, $cy) | Out-Null
+    Start-Sleep -Milliseconds 500
+    [Mouse]::mouse_event(0x0002, 0, 0, 0, [IntPtr]::Zero)
+    Start-Sleep -Milliseconds 150
+    [Mouse]::mouse_event(0x0004, 0, 0, 0, [IntPtr]::Zero)
+    Log "Clicked Quick Sign-in at $cx,$cy (screen $($scr.Width)x$($scr.Height))"
+  } catch { Log "Quick Sign-in click failed: $_" }
+  Start-Sleep -Seconds 8
   Shot "login.png"
   Copy-Item out\login.png out\studio.png -Force -ErrorAction SilentlyContinue
   Log "Login screen captured, pushing immediately for Quick Log In"
