@@ -80,3 +80,12 @@
 [09:26:35] Clicked Quick Sign-in at 492,630 (screen 1024x768)
 [09:26:43] Screenshot login.png 1024x768
 [09:26:43] Login screen captured, pushing immediately for Quick Log In
+[09:26:45] Pushed: Studio login screen for quick sign-in (try 1)
+[09:27:06] Screenshot probe.png 1024x768
+[09:27:26] Screenshot probe2.png 1024x768
+[09:27:26] Screen changed from login - sign-in likely completed, window: Roblox Studio
+[09:27:26] Waiting for place to load...
+[09:28:26] Studio window now: Roblox Studio
+[09:28:41] Screenshot studio-final.png 1024x768
+[09:29:01] Screenshot studio-final2.png 1024x768
+[09:29:01] Done
