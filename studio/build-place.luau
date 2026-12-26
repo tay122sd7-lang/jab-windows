@@ -57,10 +57,39 @@ local env = {
 }
 setmetatable(env, { __index = _G })
 
-for _, file in { "islands.server.lua", "hotel.server.lua" } do
+for _, file in { "islands.server.lua", "central.server.lua", "hotel.server.lua", "upgrades.server.lua" } do
 	local source = fs.readFile(file)
 	local chunk = luau.load(source, { environment = env, debugName = file })
 	chunk()
+end
+
+
+-- Embed runtime scripts so the place is playable as-is in Studio/Roblox.
+local function embedScript(className, name, file, parent)
+	local script = roblox.Instance.new(className)
+	script.Name = name
+	script.Source = fs.readFile(file)
+	script.Parent = parent
+	print("Embedded " .. file .. " as " .. className .. " " .. name)
+end
+embedScript("Script", "TycoonGameplay", "gameplay.server.lua", game:GetService("ServerScriptService"))
+embedScript("LocalScript", "ShopClient", "shop.client.lua", game:GetService("StarterGui"))
+embedScript("LocalScript", "AnimationsClient", "animations.client.lua", game:GetService("StarterGui"))
+
+-- Preview mode: reveal hidden upgrades so sample renders show the full resort.
+-- Usage: lune run build-place.luau Preview.rbxlx preview
+if process.args[2] == "preview" then
+	for _, tycoon in ipairs(game:GetService("Workspace"):GetDescendants()) do
+	 local upgrades = tycoon.Name == "Tycoon" and tycoon:FindFirstChild("Upgrades") or nil
+	 if upgrades then
+		for _, inst in ipairs(upgrades:GetDescendants()) do
+			if inst:IsA("BasePart") then
+				inst.Transparency = inst:GetAttribute("OrigTransparency") or 0
+			end
+		end
+	 end
+	end
+	print("Preview: upgrades revealed on all islands")
 end
 
 -- Frame the whole archipelago for the first Studio viewport
