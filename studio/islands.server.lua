@@ -471,6 +471,10 @@ Lighting.OutdoorAmbient = Color3.fromRGB(150, 130, 115)
 Lighting.FogColor = Color3.fromRGB(250, 205, 160)
 Lighting.FogStart = 500
 Lighting.FogEnd = 1600
+Lighting.GlobalShadows = true
+pcall(function()
+	Lighting.Technology = Enum.Technology.ShadowMap
+end)
 
 local function ensureEffect(className, name)
 	local existing = Lighting:FindFirstChild(name)
