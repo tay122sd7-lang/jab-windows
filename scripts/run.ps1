@@ -139,25 +139,65 @@ public class Win { [DllImport("user32.dll")] public static extern bool ShowWindo
     else { Log "No Studio main window yet" }
   } catch { Log "Maximize failed: $_" }
   Start-Sleep -Seconds 10
-  # Click "Quick Sign-in" button (~492,630 on 1024x768) to reveal the quick code
+  # Click "Quick Sign-in" button. In the 1024x768 screenshot the login
+  # window is NOT maximized: button center is ~(504,478). The old click
+  # at y=630 landed below the window and never pressed the button.
+  Add-Type -AssemblyName System.Windows.Forms
+  function Click-At([double]$fx, [double]$fy) {
+    $scr = [System.Windows.Forms.SystemInformation]::VirtualScreen
+    $cx = [int]($scr.X + $scr.Width * $fx)
+    $cy = [int]($scr.Y + $scr.Height * $fy)
+    [Mouse]::SetCursorPos($cx, $cy) | Out-Null
+    Start-Sleep -Milliseconds 600
+    [Mouse]::mouse_event(0x0002, 0, 0, 0, [IntPtr]::Zero)
+    Start-Sleep -Milliseconds 200
+    [Mouse]::mouse_event(0x0004, 0, 0, 0, [IntPtr]::Zero)
+    Log "Clicked at $cx,$cy (screen $($scr.Width)x$($scr.Height))"
+  }
   try {
     Add-Type @"
 using System; using System.Runtime.InteropServices;
 public class Mouse { [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, IntPtr e); }
 "@
-    Add-Type -AssemblyName System.Windows.Forms
-    $scr = [System.Windows.Forms.SystemInformation]::VirtualScreen
-    $cx = [int]($scr.X + $scr.Width * 492 / 1024)
-    $cy = [int]($scr.Y + $scr.Height * 630 / 768)
-    [Mouse]::SetCursorPos($cx, $cy) | Out-Null
-    Start-Sleep -Milliseconds 500
-    [Mouse]::mouse_event(0x0002, 0, 0, 0, [IntPtr]::Zero)
-    Start-Sleep -Milliseconds 150
-    [Mouse]::mouse_event(0x0004, 0, 0, 0, [IntPtr]::Zero)
-    Log "Clicked Quick Sign-in at $cx,$cy (screen $($scr.Width)x$($scr.Height))"
+    Shot "login-before.png"
+    $beforeHash = (Get-FileHash out\login-before.png -ErrorAction SilentlyContinue).Hash
+    # Focus the Studio window by clicking its title bar, then the button
+    Click-At (504/1024) (24/768)
+    Start-Sleep -Seconds 1
+    Click-At (504/1024) (478/768)
+    Start-Sleep -Seconds 6
+    Shot "login-after1.png"
+    $h1 = (Get-FileHash out\login-after1.png -ErrorAction SilentlyContinue).Hash
+    if ($h1 -eq $beforeHash) {
+      Log "Screen unchanged after coordinate click, trying keyboard Tab navigation"
+      # Click username field, then Tab: password -> Log In -> Forgot -> Email code -> Quick Sign-in
+      Click-At (504/1024) (213/768)
+      Start-Sleep -Milliseconds 800
+      for ($i = 0; $i -lt 5; $i++) {
+        [System.Windows.Forms.SendKeys]::SendWait("{TAB}")
+        Start-Sleep -Milliseconds 600
+      }
+      Shot "login-tab.png"
+      [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
+      Start-Sleep -Seconds 6
+      Shot "login-after2.png"
+      $h2 = (Get-FileHash out\login-after2.png -ErrorAction SilentlyContinue).Hash
+      if ($h2 -eq $beforeHash) {
+        Log "Still unchanged, retrying coordinate click with offsets"
+        foreach ($yy in 468, 488, 478) {
+          Click-At (504/1024) ($yy/768)
+          Start-Sleep -Seconds 5
+          Shot "login-after3.png"
+          $h3 = (Get-FileHash out\login-after3.png -ErrorAction SilentlyContinue).Hash
+          if ($h3 -ne $beforeHash) { Log "Screen changed after offset click y=$yy"; break }
+        }
+      }
+    } else {
+      Log "Screen changed after Quick Sign-in click"
+    }
   } catch { Log "Quick Sign-in click failed: $_" }
-  Start-Sleep -Seconds 8
+  Start-Sleep -Seconds 5
   Shot "login.png"
   Copy-Item out\login.png out\studio.png -Force -ErrorAction SilentlyContinue
   Log "Login screen captured, pushing immediately for Quick Log In"
@@ -212,4 +252,4 @@ public class Mouse { [DllImport("user32.dll")] public static extern bool SetCurs
 Log "Done"
 Push-Results "Studio quick sign-in session results"
 
-# Quick sign-in session retry 2026-12-26 09:34:54 UTC
+# Quick sign-in click fix 2026-12-26 (button at 504,478 not 492,630)
