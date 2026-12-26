@@ -99,17 +99,26 @@ if ($studio) { Log "Studio exe: $($studio.FullName)" } else { Log "Studio exe NO
 
 # Push helper: commit results/ and push, rebasing over any concurrent pushes
 function Push-Results($msg) {
-  try {
-    New-Item -ItemType Directory -Force results | Out-Null
-    Copy-Item out\* results\ -Force -ErrorAction SilentlyContinue
-    git config user.email "jab-windows@users.noreply.github.com"
-    git config user.name "Jab Windows"
-    git add results
-    git commit -m "$msg [skip ci]" | Out-Null
-    git pull --rebase --autostash origin main | Out-Null
-    git push
-    Log "Pushed: $msg"
-  } catch { Log "Push failed ($msg): $_" }
+  git config user.email "jab-windows@users.noreply.github.com"
+  git config user.name "Jab Windows"
+  for ($try = 1; $try -le 4; $try++) {
+    try {
+      $stash = "$env:RUNNER_TEMP\results-stash"
+      Remove-Item $stash -Recurse -Force -ErrorAction SilentlyContinue
+      New-Item -ItemType Directory -Force $stash | Out-Null
+      Copy-Item out\* $stash\ -Force -ErrorAction SilentlyContinue
+      git fetch origin main | Out-Null
+      git reset --hard origin/main | Out-Null
+      New-Item -ItemType Directory -Force results | Out-Null
+      Copy-Item "$stash\*" results\ -Force -ErrorAction SilentlyContinue
+      git add results
+      git commit -m "$msg [skip ci]" | Out-Null
+      git push origin main
+      if ($LASTEXITCODE -eq 0) { Log "Pushed: $msg (try $try)"; return }
+      Log "Push try $try exit $LASTEXITCODE"
+    } catch { Log "Push failed ($msg try $try): $_" }
+    Start-Sleep -Seconds 5
+  }
 }
 
 # 3) Open the place in Studio, push login screen fast, wait for Quick Log In, then screenshot map
